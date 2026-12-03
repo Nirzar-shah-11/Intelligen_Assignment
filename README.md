@@ -4,13 +4,14 @@
 # Run from root directory (Intelligen_Assignment/)
 
 python -m venv venv
-source venv.bin/activate
+source venv/bin/activate
 pip install -r requirements.txt
 python task1-3/task1.py data/*.svg                                         # -> data/<plan>_floor.json + report per plan
 python task1-3/task2.py data/*_floor.json                                  # -> data/<plan>_floor_aps.json (APs, cables, problems, comparison)
 python task1-3/task3.py data/planA_floor.json                              # -> dataset/planA.jsonl, dataset/images/, dataset/planA_parts.json
 python task1-3/task3.py data/planB_floor.json data/planB_floor_aps.json    # use the placer's APs saved by task2
-pytest -q                                             # rules engine tests
+python task1-3/server.py --data data --dataset dataset                     # review app (Part 4): open http://127.0.0.1:8000
+pytest -q                                                                  # rules engine tests
 ```
 
 ## Task2 questions (Comparison with the engineers plan i.e. Plan A)
@@ -72,13 +73,26 @@ My rules engine computes all of these exactly. I would also not ask the model to
 
 The model has one job: propose AP positions for a piece. The rules engine checks every proposal against the whole floor. An engineer approves the result.
 
+## Part 4: review app
+
+A FastAPI server (`task1-3/server.py`) and one HTML page with SVG (`task1-3/static/index.html`).
+
+- **View:** the floor with zoom and pan, APs, cables, spots no AP reaches, and the Part 3 pieces as outlines. Clicking an AP shades its real 12 m reach (through doors, +4 m per wall).
+- **Edit:** drag, add or delete an AP. Every rule is re-checked by the same rules engine after each edit.
+- **To-do list,** generated from the data, each item cleared without typing numbers: rooms with no name (pick a name from a list), doors the reader was unsure about and rooms cut into several pieces (click "Looks right"), and rule problems (cleared by editing APs).
+- **Approve:** writes `<plan>_floor_reviewed.json`, a frozen snapshot that `task3.py` uses first. If the layout changes after an approval, the page asks for a new one.
+
+`floor.json` and `_floor_aps.json` are never edited by the app. Every human action (move, add, delete, name, confirm, approve) is one line in `<plan>_events.jsonl`, with who, when, and the value before and after. The current state is the computed files with all events replayed in order, so re-running the reader or the placer keeps every edit.
+
 ## What I Implemented
 
-**Parts 1–3 are done.**
+**Parts 1–4 are done.**
 
 ## What I skipped
 
-**Part 4 (review web app) and Part 5.** Not Implemented
+**Part 5** (model training or evaluation harness). Not implemented.
+
+**Part 5: how I would evaluate a model**
 
 ## Part 8: Deliverables, timeline and assessment
 
@@ -100,7 +114,6 @@ The model has one job: propose AP positions for a piece. The rules engine checks
 - Cabling tries right-angle routes first and uses diagonals only if every right-angle route is over 90 m. Each AP goes to the nearest comms room with fewer than 24 APs.
 
 **Next steps**
-- Build Part 4, the review app.
 - Add a capacity rule (users or area per AP).
 - Build ids from content, not SVG order.
 - Handle layer transforms and slanted walls.

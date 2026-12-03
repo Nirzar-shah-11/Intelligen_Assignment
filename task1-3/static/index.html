@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AP review</title>
+<style>
+  :root {
+    --paper: #f3f5f4; --panel: #ffffff; --ink: #1f2a33; --muted: #5d6b75; --line: #d5dbde;
+    --wall: #36424b; --room: #ffffff; --room-edge: #c3ccd1; --obstacle: #c6ccd1; --column: #4a5661;
+    --comms: #9cc3b2; --ap: #2b59d6; --bad: #cf3a2b; --good: #2e7d4f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--paper);
+         display: flex; }
+  #view { flex: 1; position: relative; min-width: 0; }
+  svg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; touch-action: none; }
+  svg.panning { cursor: grabbing; }
+  #hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; }
+  #fit { position: absolute; right: 12px; top: 12px; }
+  aside { width: 340px; background: var(--panel); border-left: 1px solid var(--line); padding: 16px 18px;
+          overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+  h1 { font-size: 17px; margin: 0; }
+  h2 { font-size: 14px; margin: 0 0 6px; }
+  label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  select, input[type=text], button { font: inherit; }
+  select, input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--ap); outline-offset: 2px; }
+  .toggles label { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: 14px; margin: 4px 0; }
+  #status { font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  #status.error { color: var(--bad); }
+  #summary { font-size: 13px; color: var(--muted); }
+  #problems { list-style: none; margin: 0; padding: 0; }
+  #problems li { padding: 7px 8px; border-left: 3px solid var(--bad); background: #fbf1f0; margin-bottom: 6px;
+                 border-radius: 0 6px 6px 0; cursor: pointer; }
+  #problems li:hover { background: #f7e3e1; }
+  #problems li b { font-weight: 600; }
+  #problems .none { border-left-color: var(--good); background: #eef6f1; cursor: default; }
+  #approveBtn { width: 100%; background: var(--good); color: #fff; border-color: var(--good); font-weight: 600; }
+  #approveBtn:hover { filter: brightness(1.1); }
+  #approval { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  #approval.stale { color: var(--bad); }
+  #selected { font-size: 13px; }
+  #selected button { margin-top: 8px; color: var(--bad); }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .tools select { width: auto; flex: 1; }
+  button.on { background: var(--ap); color: #fff; border-color: var(--ap); }
+  svg.adding { cursor: crosshair; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  @media (max-width: 760px) { body { flex-direction: column; } aside { width: 100%; height: 45%; border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="view">
+  <svg id="plan" aria-label="Floor plan with access points"></svg>
+  <button id="fit" type="button">Fit plan</button>
+  <div id="hint">Scroll to zoom, drag the background to pan, drag an AP to move it, click an AP to see its reach. Delete removes the selected AP.</div>
+</div>
+<aside>
+  <h1>AP review</h1>
+  <div>
+    <label for="planPick">Plan</label>
+    <select id="planPick"></select>
+    <div id="summary"></div>
+  </div>
+  <div>
+    <label for="who">Your name (recorded with every edit)</label>
+    <input id="who" type="text" autocomplete="name" placeholder="e.g. Nirzar">
+  </div>
+  <div>
+    <h2>Add an AP</h2>
+    <div class="tools">
+      <button id="addBtn" type="button" aria-pressed="false">Add AP</button>
+      <select id="addType" aria-label="Type of AP to add">
+        <option value="ceiling">Ceiling AP</option>
+        <option value="wall">Wall AP</option>
+      </select>
+    </div>
+  </div>
+  <div class="toggles">
+    <h2>Show</h2>
+    <label><input type="checkbox" id="showGaps" checked><span class="swatch" style="background:var(--bad);opacity:.5"></span>Spots no AP reaches</label>
+    <label><input type="checkbox" id="showReach" checked><span class="swatch" style="background:var(--ap);opacity:.35"></span>Reach of the selected AP</label>
+    <label><input type="checkbox" id="showCables" checked><span class="swatch" style="background:var(--ap)"></span>Cables</label>
+  </div>
+  <div>
+    <h2>Approve</h2>
+    <button id="approveBtn" type="button">Approve plan</button>
+    <div id="approval"></div>
+  </div>
+  <div id="selected"></div>
+  <div>
+    <h2>Rule problems</h2>
+    <div id="status"></div>
+    <ul id="problems"></ul>
+  </div>
+</aside>
+<script>
+const svg = document.getElementById("plan");
+const NS = "http://www.w3.org/2000/svg";
+let state = null, view = null, selected = null, reachDots = [], plan = null;
+
+// ---------------------------------------------------------------- data
+async function api(path, options) {
+  const r = await fetch(path, options);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+async function loadPlans() {
+  const plans = await api("/api/plans");
+  const pick = document.getElementById("planPick");
+  pick.innerHTML = plans.map(p => `<option>${p}</option>`).join("");
+  if (!plans.length) { setStatus("No <plan>_floor.json files found in the data folder.", true); return; }
+  pick.onchange = () => openPlan(pick.value);
+  openPlan(plans[0]);
+}
+
+async function openPlan(name) {
+  plan = name; selected = null; reachDots = [];
+  setStatus("Loading plan…");
+  state = await api(`/api/plans/${name}`);
+  view = null;               // fit the new plan
+  render();
+  setStatus("");
+}
+
+// Send one edit (move_ap, add_ap, delete_ap or approve). The server records it as an event,
+// re-checks every rule and returns the new state. Returns true if it was recorded.
+async function sendEvent(action, target, after) {
+  const who = document.getElementById("who").value.trim();
+  if (!who) {
+    setStatus("Enter your name first: every edit records who made it.", true);
+    document.getElementById("who").focus();
+    return false;
+  }
+  try {
+    state = await api(`/api/plans/${plan}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ who, action, target: target || "", after: after || {} }),
+    });
+  } catch (err) {
+    setStatus(err.message, true);
+    draw();                  // snap a dragged AP back
+    return false;
+  }
+  if (selected && !state.aps.some(a => a.id === selected)) { selected = null; reachDots = []; }
+  setStatus("");
+  render();
+  return true;
+}
+
+async function loadReach(id) {
+  reachDots = [];
+  if (!id) return;
+  try {
+    const r = await api(`/api/plans/${plan}/reach/${id}`);
+    if (selected === id) { reachDots = r.dots; draw(); }
+  } catch (err) { setStatus(err.message, true); }
+}
+
+// ---------------------------------------------------------------- helpers
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const metres = mm => (mm / 1000).toFixed(1) + " m";
+const pts = list => list.map(p => p.join(",")).join(" ");
+
+function setStatus(msg, isError) {
+  const el = document.getElementById("status");
+  el.textContent = msg || "";
+  el.className = isError ? "error" : "";
+}
+
+function cableLength(cable) {
+  let sum = 0;
+  for (let i = 1; i < (cable || []).length; i++) sum += Math.hypot(cable[i][0] - cable[i - 1][0], cable[i][1] - cable[i - 1][1]);
+  return sum;
+}
+
+// ---------------------------------------------------------------- view (pan / zoom)
+// view = {x, y, k}: a plan point (mm) lands at screen ((px - x) * k, (py - y) * k).
+function fit() {
+  const w = svg.clientWidth || 800, h = svg.clientHeight || 600;
+  const all = state.floor.rooms.flatMap(r => r.points).concat(state.floor.comms_rooms.flatMap(r => r.points));
+  if (!all.length) { view = { x: 0, y: 0, k: 0.01 }; return; }
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const k = 0.92 * Math.min(w / Math.max(x1 - x0, 1), h / Math.max(y1 - y0, 1));
+  view = { k, x: (x0 + x1) / 2 - w / 2 / k, y: (y0 + y1) / 2 - h / 2 / k };
+}
+
+function toPlan(ev) {
+  const r = svg.getBoundingClientRect();
+  return [(ev.clientX - r.left) / view.k + view.x, (ev.clientY - r.top) / view.k + view.y];
+}
+
+// ---------------------------------------------------------------- drawing
+let focus = null;        // a problem location the reviewer clicked in the list
+let addMode = false;
+let drag = null;
+let pending = false;
+
+function draw() {                       // redraw at most once per frame
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; paint(); });
+}
+
+function paint() {
+  if (!state) return;
+  if (!view) fit();
+  const k = view.k, px = n => n / k;      // px(n): n screen pixels, in plan units
+  const f = state.floor, show = id => document.getElementById(id).checked;
+  const bad = new Set(state.problems.flatMap(p => p.ap_ids || []));
+  let s = `<g transform="scale(${k}) translate(${-view.x} ${-view.y})">`;
+
+  for (const r of f.rooms) s += `<polygon points="${pts(r.points)}" fill="var(--room)" stroke="var(--room-edge)" stroke-width="${px(1)}"/>`;
+  for (const o of f.obstacles) s += `<polygon points="${pts(o.points)}" fill="var(--obstacle)" stroke="var(--column)" stroke-width="${px(1)}"><title>${esc(o.kind || "obstacle")}</title></polygon>`;
+  for (const c of f.comms_rooms) s += `<polygon points="${pts(c.points)}" fill="var(--comms)" stroke="var(--wall)" stroke-width="${px(1)}"><title>Comms room ${esc(c.id)}</title></polygon>`;
+  if (show("showGaps"))
+    for (const [x, y] of state.uncovered) s += `<rect x="${x - state.grid_size / 2}" y="${y - state.grid_size / 2}" width="${state.grid_size}" height="${state.grid_size}" fill="var(--bad)" opacity=".5"/>`;
+  if (show("showReach"))
+    for (const [x, y] of reachDots) s += `<rect x="${x - state.grid_size / 2}" y="${y - state.grid_size / 2}" width="${state.grid_size}" height="${state.grid_size}" fill="var(--ap)" opacity=".35"/>`;
+  for (const w of f.walls) s += `<line x1="${w.start[0]}" y1="${w.start[1]}" x2="${w.end[0]}" y2="${w.end[1]}" stroke="var(--wall)" stroke-width="${Math.max(150, px(2))}" stroke-linecap="square"/>`;
+  for (const d of f.doors) {
+    const a = (d.angle || 0) * Math.PI / 180, dx = Math.cos(a) * d.width / 2, dy = Math.sin(a) * d.width / 2;
+    s += `<line x1="${d.center[0] - dx}" y1="${d.center[1] - dy}" x2="${d.center[0] + dx}" y2="${d.center[1] + dy}" stroke="var(--room)" stroke-width="${Math.max(220, px(4))}"/>`
+       + `<line x1="${d.center[0] - dx}" y1="${d.center[1] - dy}" x2="${d.center[0] + dx}" y2="${d.center[1] + dy}" stroke="var(--muted)" stroke-width="${px(1.5)}" stroke-dasharray="${px(4)}"/>`;
+  }
+  for (const c of f.columns) s += `<polygon points="${pts(c.points)}" fill="var(--column)"/>`;
+  for (const r of f.rooms) {
+    const at = state.labels[r.id];
+    if (at) s += `<text x="${at[0]}" y="${at[1]}" font-size="${px(12)}" fill="var(--muted)" text-anchor="middle" pointer-events="none">${esc(r.name || r.id)}</text>`;
+  }
+
+  if (show("showCables"))
+    for (const a of state.aps) if (a.cable && a.cable.length > 1)
+      s += `<polyline points="${pts(a.cable)}" fill="none" stroke="var(--ap)" stroke-width="${px(a.id === selected ? 2.5 : 1)}" opacity="${a.id === selected ? 1 : .45}" pointer-events="none"/>`;
+
+  for (const p of state.problems)
+    if (p.at) s += `<circle cx="${p.at[0]}" cy="${p.at[1]}" r="${px(11)}" fill="none" stroke="var(--bad)" stroke-width="${px(1.5)}" stroke-dasharray="${px(4)}" pointer-events="none"/>`;
+  if (focus) s += `<circle cx="${focus[0]}" cy="${focus[1]}" r="${px(18)}" fill="none" stroke="var(--bad)" stroke-width="${px(3)}" pointer-events="none"/>`;
+
+  for (const a of state.aps) {
+    const r = px(7), isSel = a.id === selected, col = bad.has(a.id) ? "var(--bad)" : "var(--ap)";
+    const mark = a.type === "wall"
+      ? `<rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" fill="${col}" stroke="#fff" stroke-width="${px(1.5)}"/>`
+      : `<circle r="${r}" fill="${col}" stroke="#fff" stroke-width="${px(1.5)}"/>`;
+    s += `<g data-ap="${esc(a.id)}" transform="translate(${a.position[0]} ${a.position[1]})" style="cursor:pointer">`
+       + (isSel ? `<circle r="${px(12)}" fill="none" stroke="var(--ap)" stroke-width="${px(2)}"/>` : "")
+       + mark
+       + `<text y="${-px(11)}" font-size="${px(10)}" fill="var(--ink)" text-anchor="middle" pointer-events="none">${esc(a.id)}</text>`
+       + `<title>${esc(a.id)} (${esc(a.type)})</title></g>`;
+  }
+  svg.innerHTML = s + "</g>";
+}
+
+// ---------------------------------------------------------------- side panel
+function render() {
+  const aps = state.aps;
+  document.getElementById("summary").textContent =
+    `${aps.length} APs (${state.source}) · ${state.events} recorded edit${state.events === 1 ? "" : "s"} · ${state.problems.length} problem${state.problems.length === 1 ? "" : "s"}`;
+
+  const list = document.getElementById("problems");
+  list.innerHTML = state.problems.length
+    ? state.problems.map((p, i) => `<li data-i="${i}"><b>${esc(p.rule)}</b>${p.ap_ids && p.ap_ids.length ? " · " + esc(p.ap_ids.join(", ")) : ""}<br>${esc(p.detail)}</li>`).join("")
+    : `<li class="none">All rules pass.</li>`;
+
+  const ap = state.approval, el = document.getElementById("approval");
+  if (!ap) { el.textContent = "Not approved yet."; el.className = ""; }
+  else if (ap.stale) { el.textContent = `Out of date: the layout changed after ${ap.who} approved it (${ap.time}).`; el.className = "stale"; }
+  else {
+    el.textContent = `Approved by ${ap.who} (${ap.time})` + (ap.open_problems ? ` with ${ap.open_problems} open problem${ap.open_problems === 1 ? "" : "s"}.` : ".");
+    el.className = "";
+  }
+
+  const sel = aps.find(a => a.id === selected), box = document.getElementById("selected");
+  if (!sel) box.innerHTML = "";
+  else {
+    const mine = state.problems.filter(p => (p.ap_ids || []).includes(sel.id));
+    box.innerHTML = `<h2>${esc(sel.id)} · ${esc(sel.type)}</h2>`
+      + `Position ${metres(sel.position[0])}, ${metres(sel.position[1])}<br>`
+      + (sel.comms_room ? `Cable to ${esc(sel.comms_room)}: ${metres(cableLength(sel.cable))}` : "No cable route found")
+      + (mine.length ? `<br>Problems: ${mine.map(p => esc(p.rule)).join(", ")}` : "")
+      + `<br><button id="delBtn" type="button">Delete this AP</button>`;
+    document.getElementById("delBtn").onclick = deleteSelected;
+  }
+  draw();
+}
+
+function select(id) {
+  selected = id;
+  reachDots = [];
+  render();
+  loadReach(id);
+}
+
+async function deleteSelected() {
+  if (!selected) return;
+  const id = selected;
+  if (await sendEvent("delete_ap", id)) setStatus(`Deleted ${id}.`);
+}
+
+// ---------------------------------------------------------------- interaction
+const MOVE_PX = 4;      // pointer travel below this counts as a click, not a drag
+
+svg.addEventListener("pointerdown", ev => {
+  if (!state || ev.button !== 0) return;
+  const apEl = ev.target.closest("[data-ap]");
+  const startX = ev.clientX, startY = ev.clientY;
+  let moved = false;
+
+  if (apEl && !addMode) {                        // drag an AP
+    const id = apEl.dataset.ap, ap = state.aps.find(a => a.id === id);
+    if (selected !== id) { selected = id; reachDots = []; render(); loadReach(id); }
+    drag = { id, pos: ap.position.slice() };
+    const move = e => {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) < MOVE_PX && !moved) return;
+      moved = true;
+      drag.pos = toPlan(e);
+      const g = svg.querySelector(`[data-ap="${CSS.escape(id)}"]`);
+      if (g) g.setAttribute("transform", `translate(${drag.pos[0]} ${drag.pos[1]})`);
+    };
+    const up = async () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      const final = drag.pos; drag = null;
+      if (moved) {
+        if (await sendEvent("move_ap", id, { position: final })) loadReach(id);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return;
+  }
+
+  // background: add an AP on click (add mode) or pan on drag
+  const origin = { x: view.x, y: view.y };
+  svg.classList.add("panning");
+  const move = e => {
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) >= MOVE_PX) moved = true;
+    if (!moved || addMode) return;
+    view.x = origin.x - (e.clientX - startX) / view.k;
+    view.y = origin.y - (e.clientY - startY) / view.k;
+    draw();
+  };
+  const up = async e => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    svg.classList.remove("panning");
+    if (moved) return;
+    if (addMode) {
+      const type = document.getElementById("addType").value;
+      if (await sendEvent("add_ap", "", { position: toPlan(e), type })) {
+        const added = state.aps[state.aps.length - 1];
+        setAddMode(false);
+        setStatus(`Added ${added.id}.`);
+        select(added.id);
+      }
+    } else if (selected) {
+      focus = null; select(null);
+    }
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+});
+
+svg.addEventListener("wheel", ev => {
+  if (!state || drag) return;
+  ev.preventDefault();
+  const before = toPlan(ev), factor = Math.exp(-ev.deltaY * 0.0015);
+  view.k = Math.min(Math.max(view.k * factor, 0.0005), 2);
+  const r = svg.getBoundingClientRect();         // keep the point under the cursor fixed
+  view.x = before[0] - (ev.clientX - r.left) / view.k;
+  view.y = before[1] - (ev.clientY - r.top) / view.k;
+  draw();
+}, { passive: false });
+
+document.getElementById("fit").onclick = () => { if (state) { fit(); draw(); } };
+
+document.getElementById("problems").addEventListener("click", ev => {
+  const li = ev.target.closest("li[data-i]");
+  if (!li) return;
+  const p = state.problems[+li.dataset.i];
+  focus = p.at || null;
+  const apId = (p.ap_ids || [])[0];
+  if (apId) select(apId); else { selected = null; reachDots = []; render(); }
+  if (p.at) {                                    // bring the problem into view if it is off screen or far out
+    const w = svg.clientWidth, h = svg.clientHeight;
+    const sx = (p.at[0] - view.x) * view.k, sy = (p.at[1] - view.y) * view.k;
+    if (sx < 40 || sy < 40 || sx > w - 40 || sy > h - 40) {
+      view.x = p.at[0] - w / 2 / view.k; view.y = p.at[1] - h / 2 / view.k; draw();
+    }
+  }
+});
+
+const addBtn = document.getElementById("addBtn");
+function setAddMode(on) {
+  addMode = on;
+  addBtn.classList.toggle("on", on);
+  addBtn.setAttribute("aria-pressed", String(on));
+  svg.classList.toggle("adding", on);
+  setStatus(on ? "Click on the plan to place the AP. Esc cancels." : "");
+}
+addBtn.onclick = () => setAddMode(!addMode);
+
+document.getElementById("approveBtn").onclick = async () => {
+  if (!state) return;
+  const n = state.problems.length;
+  if (n && !confirm(`${n} rule problem${n === 1 ? " is" : "s are"} still open. Approve anyway?`)) return;
+  if (await sendEvent("approve", "")) setStatus("Approval recorded.");
+};
+
+for (const id of ["showGaps", "showReach", "showCables"]) document.getElementById(id).onchange = draw;
+
+window.addEventListener("keydown", ev => {
+  if (ev.target.matches("input, select, textarea")) return;
+  if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); deleteSelected(); }
+  else if (ev.key === "Escape") { setAddMode(false); focus = null; if (selected) select(null); }
+});
+
+window.addEventListener("resize", draw);
+
+// ---------------------------------------------------------------- start
+const whoInput = document.getElementById("who");
+try { whoInput.value = localStorage.getItem("ap-review-who") || ""; } catch (e) { /* storage blocked: fine */ }
+whoInput.addEventListener("change", () => { try { localStorage.setItem("ap-review-who", whoInput.value.trim()); } catch (e) { /* ignore */ } });
+
+loadPlans().catch(err => setStatus(err.message, true));
+</script>
+</body>
+</html>
