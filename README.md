@@ -86,13 +86,36 @@ A FastAPI server (`task1-3/server.py`) and one HTML page with SVG (`task1-3/stat
 
 ## What I Implemented
 
-**Parts 1–4 are done.**
+**Parts 1–5 are done.**
 
-## What I skipped
 
-**Part 5** (model training or evaluation harness). Not implemented.
+## Part 5: 
 
-**Part 5: how I would evaluate a model**
+**Results: correctness on the unseen plan (`u_shape`, 48 questions, 18 with violations)**
+
+Scored as "did the model flag a violation when there was one". 95% Wilson intervals in brackets.
+
+| Model | Precision | Recall |
+|---|---|---|
+| Always answer `[]` | – | 0% |
+| Always flag a violation | 37.5% | 100% |
+| Fine-tuned, fixes 1–2 | 46% (30–64%) | 72% (49–88%) |
+| **Fine-tuned, fixes 1–3** | **100% (68–100%)** | **44% (25–66%)** |
+
+
+**how I would evaluate a model ?**
+
+- **For "is this layout correct?"** Measure precision and recall for each rule, not one number. Test on unchanged layouts and on layouts I broke on purpose.
+- **Compare with baselines:** always `[]`, always flag, and my heuristic placer and rules engine.
+- **Report intervals,** and only claim an improvement when the interval clears the baseline.
+
+**What would make me trust it**
+
+I would trust the model only if, on several unseen plans, it does at least as well as the placer, almost never misses a violation (recall above about 90% for coverage and spacing), and its proposals pass the rules engine. Even then, its output is only a proposal. The rules engine checks it and an engineer approves it.
+
+Today I would not trust it. It finds spacing problems reliably once given distances, but it misses coverage and obstacle problems and cannot yet place APs. The rules engine already checks every rule exactly, so the model's only useful job is proposing positions, and it is not good enough at that yet.
+
+I don't trust the model alone, I trust the checks around it.
 
 ## Part 8: Deliverables, timeline and assessment
 
@@ -112,13 +135,6 @@ A FastAPI server (`task1-3/server.py`) and one HTML page with SVG (`task1-3/stat
 - Each rule is one function in `task2.py`, and `check_all` runs them all. The same checks judge my layout and the engineer's.
 - The placer is greedy and repeatable. It picks the spot that covers the most uncovered area while staying 6 m from other APs. Then it adds APs for long obstacle sides and removes any it doesn't need.
 - Cabling tries right-angle routes first and uses diagonals only if every right-angle route is over 90 m. Each AP goes to the nearest comms room with fewer than 24 APs.
-
-**Next steps**
-- Add a capacity rule (users or area per AP).
-- Build ids from content, not SVG order.
-- Handle layer transforms and slanted walls.
-- Find outside walls from the real outline, which matters for L-shaped plans.
-- Stop pieces being cut through obstacles, and use square images.
 
 
 - **Hold out whole plans, not just pieces.** Include a shape the model has never seen. This stops pieces from the same floor leaking between training and test.
